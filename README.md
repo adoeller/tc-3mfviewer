@@ -3,12 +3,12 @@
 Interaktiver OpenGL-Viewer für 3D-Modelle und G-Code im Total Commander Lister.  
 Basiert auf **lib3mf 2.5.0**, **OpenCascade 7.6.1** für STEP und Direct Win32/WGL – kein LCL-Framework.
 
+---
+
 ![1](1.png)
 ![2](2.png)
 ![3](3.png)
 ![4](4.png)
-
----
 
 ## Unterstützte Formate
 
@@ -17,6 +17,7 @@ Basiert auf **lib3mf 2.5.0**, **OpenCascade 7.6.1** für STEP und Direct Win32/W
 | `.3mf` | 3D Manufacturing Format | lib3mf 2.5.0 |
 | `.stl` | Stereolithography (Binary + ASCII) | Eingebaut |
 | `.stp`, `.step` | STEP-BREP, einschließlich B-Spline-/NURBS-Flächen | Native `step_import.dll` (OpenCascade) |
+| `.scad` | Ausgewertete 3D-Modelle aus OpenSCAD-Quelltext | Native `scad_import.dll` (OpenSCAD/Manifold) |
 | `.gcode`, `.gco`, `.nc`, `.ngc`, `.g` | 3D-Druck-G-Code | Eingebaut |
 
 SVG und DXF werden nicht unterstützt.
@@ -84,6 +85,23 @@ nicht über die aktuelle DLL-Schnittstelle und nicht im Plugin freigeschaltet.
 FreeCAD-Projektarchive, OBJ und andere CAD-Formate werden dadurch nicht automatisch
 unterstützt. Vorgeschichte: [`test/occt_probe/README.md`](test/occt_probe/README.md).
 
+### OpenSCAD-Import
+
+Viewer und Thumbnails werten `.scad` mit dem Headless-Kern von OpenSCAD
+(Manifold) aus und übernehmen das Dreiecksnetz direkt aus dem Speicher.
+Es ist keine OpenSCAD-Installation und keine STL-Zwischendatei nötig.
+Die zur WLX passende `scad_import.dll` wird ausschließlich im selben
+Verzeichnis gesucht und nach jedem Import wieder entladen.
+
+Der Import nutzt die Standardparameter der Datei, unterstützt relative
+`include`-/`use`-Dateien und zeigt weder reine 2D-Geometrie noch Modellfarben.
+Zweidimensionale Zwischengeometrie (z. B. `hull()` vor `linear_extrude()`)
+wird mit Manifold ausgewertet.
+Komplexe Modelle können beim synchronen Laden länger rechnen. Der Import ist
+keine Sandbox für nicht vertrauenswürdige SCAD-Dateien. Nicht alle
+OpenSCAD-Funktionen, Fonts und Unicode-Pfade innerhalb des OpenSCAD-Kerns
+sind geprüft. Siehe [Build und Messbericht](test/scad_probe/README.md).
+
 ---
 
 ## Steuerung
@@ -92,16 +110,55 @@ unterstützt. Vorgeschichte: [`test/occt_probe/README.md`](test/occt_probe/READM
 |---|---|
 | Linke Maustaste + Ziehen | Freier Trackball: bildschirmbezogen drehen; am Rand um die Blickachse rollen |
 | Rechte Maustaste + Ziehen | Bildschirmparallel verschieben: rechts bleibt rechts, hoch bleibt hoch |
+| Rechtsklick ohne Ziehen / Menütaste / `Shift+F10` | Kontextmenü: Ansicht als PNG speichern, Schichtfarben umschalten |
 | `Shift` + linke Maustaste + Ziehen | Lichtrichtung drehen |
 | `Shift` + rechte Maustaste + Ziehen | Lichtstärke regeln (hochziehen = heller) |
 | Mausrad | Zum Punkt unter dem Mauszeiger zoomen |
 | Doppelklick | Ansicht zurücksetzen |
 | `R` / `F5` | Ansicht zurücksetzen |
 | `W` | Modus: Solid → Solid+Drahtgitter → Drahtgitter |
+| `B` | Beleuchtete Standarddarstellung / unbeleuchtete Schichtfarben umschalten |
+| `Strg+S` | Aktuelle 3D-Ansicht als PNG speichern |
 | Pfeiltasten | 5°-Rotation um Bildschirmachsen |
 | `+` / `-` | Zoom |
 
 TC Dark-Mode wird automatisch erkannt (`lcp_darkmode`-Flag).
+
+### PNG-Export und Schichtfarben
+
+Das Kontextmenü bietet **Ansicht als PNG speichern** mit einem nativen
+Speichern-Dialog und Überschreibwarnung. Exportiert wird der aktuelle
+3D-Bildbereich in seiner Fensterauflösung, einschließlich Kamera, Zoom und
+Darstellungsmodus, aber ohne Statusleiste und G-Code-Bedienfeld. PNGs sind
+aufrecht und werden über eine temporäre Datei atomar ersetzt. Abbruch verändert
+weder Ansicht noch Dateien. Dateinamen werden über Unicode-Win32-APIs geöffnet.
+
+`B` wechselt pro Viewer zwischen der bisherigen Darstellung und reinen Farben
+ohne Beleuchtung: höchste Z-Schicht schwarz, alle darunterliegenden Schichten
+weiß. Bei Meshes (STL/3MF/STEP/SCAD) ist das ein Z-Band ab `max(Z)-TopLayerThickness`,
+unabhängig von der Kameradrehung. Mesh-Dateien besitzen keine Druckschichten;
+die Banddicke beträgt standardmäßig 0,2 Modelleinheiten (üblicherweise mm;
+STL selbst definiert keine Einheit). Bei G-Code ist die höchste aktuell
+eingeblendete Extrusionsschicht maßgeblich; der Layerregler wird berücksichtigt.
+Das Ein-/Ausblenden von Stützmaterial bleibt erhalten. Material-/Layerfarben,
+Drahtgitter, Raster, Achsen, Travel-Linien und Plattenbeschriftungen werden in
+diesem Modus nicht darübergelegt. Beim Zurückschalten bleiben deren Einstellungen
+erhalten. Die Shortcuts und der aktuelle Farbmodus stehen vorne in der Statusleiste.
+
+Optionale **`3mfviewer.ini` direkt neben der WLX** (wird nur gelesen):
+
+```ini
+[Rendering]
+TopLayerColor=#000000
+LowerLayersColor=#FFFFFF
+TopLayerThickness=0.2
+```
+
+Farben verwenden `#RRGGBB`; die Dicke ist eine positive Zahl mit Dezimalpunkt
+und betrifft nur Meshes. Ungültige Werte fallen auf die gezeigten Standardwerte
+zurück. Die INI wird beim Laden einer Datei gelesen. Referenz/Vorlage ist
+`3mfviewer_default.ini`; sie wird nicht automatisch als Laufzeit-INI verwendet.
+Der bisherige Darstellungsmodus bleibt beim Öffnen eines neuen Viewers Standard.
 
 Die Trackball-Rotation gilt für Mesh-Dateien und G-Code. Ziehen über die
 Ansichtsmitte dreht in die sichtbare Richtung, auch nach vorheriger Drehung
@@ -164,9 +221,11 @@ JavaScript-Laufzeit benötigt. Lizenzhinweis siehe unten.
 - Für `3mfviewer.wlx`: **`lib3mf_32bit.dll\lib3mf.dll`** muss relativ zum Plugin liegen
 - Für STEP zusätzlich die architekturpassende **`step_import.dll` direkt neben
   der WLX**; gemeinsame Lizenz-/Hinweisdateien unter `native/`
+- Für OpenSCAD zusätzlich die architekturpassende **`scad_import.dll` direkt
+  neben der WLX**; keine weiteren mitzuliefernden Laufzeit-DLLs
 
-Da beide Architekturen denselben DLL-Namen verwenden, Win32 und Win64 mit
-STEP-Unterstützung in getrennten Plugin-Ordnern bereitstellen.
+Da beide Architekturen dieselben DLL-Namen verwenden, Win32 und Win64 mit
+STEP- oder SCAD-Unterstützung in getrennten Plugin-Ordnern bereitstellen.
 
 Die STEP-DLL enthält OpenCascade und die C++-Laufzeit. Keine separate VC++-Runtime,
 TBB-, FreeType-, Node.js-, Browser- oder WASM-Installation ist für diesen Build
@@ -223,6 +282,11 @@ Die beiden Buildprodukte verbleiben unter `native/win32` und `native/win64`;
 zusätzlich wird die gewählte DLL als `step_import.dll` ins Projektverzeichnis
 kopiert. Dort kann jeweils nur eine Architektur zugleich liegen.
 
+Für SCAD erzeugen die beiden Release-Builds unter `test/scad_probe/` die
+nativen Hilfs-DLLs. `./native/stage_scad.ps1 -Target 64` legt beide unter
+`native/win32` und `native/win64` ab und stellt die ausgewählte (hier Win64)
+zusätzlich neben den WLX-Build im Projektordner. Es wird nichts installiert.
+
 ---
 
 ## Installation in Total Commander
@@ -234,10 +298,13 @@ kopiert. Dort kann jeweils nur eine Architektur zugleich liegen.
      `step_import.dll` direkt neben die jeweilige WLX legen. Beide Architekturen
      dafür in getrennten Ordnern halten; gemeinsame Lizenz-/Hinweisdateien
      unter `native/` mitnehmen.
+   - Für OpenSCAD analog die passende `scad_import.dll` aus `native/win64`
+     bzw. `native/win32` direkt neben die WLX legen.
 
 2. In TC: `Konfiguration → Optionen → Plugins → Lister Plugins → Hinzufügen`
 
-3. TC speichert den Detect-String für 3MF, STL, STEP und G-Code automatisch.
+3. TC speichert den Detect-String für 3MF, STL, STEP, SCAD und G-Code.
+   Bei einem vorhandenen Eintrag prüfen, ob `EXT="SCAD"` darin enthalten ist.
 
 > **Beim Build:** TC muss geschlossen sein, da die geladene DLL gesperrt wird
 > (Windows Error 5 = Access Denied).
@@ -252,10 +319,11 @@ kopiert. Dort kann jeweils nur eine Architektur zugleich liegen.
 ├── 3mfviewer.lpr          Library-Einstiegspunkt (Exports)
 ├── plugin_main.pas        WLX-Exports + Fenster-Lifecycle
 ├── viewer_form.pas        Win32-Fenster, WGL/OpenGL, Splash, Steuerung
-├── mesh_data.pas          3MF/STL/STEP-Laden, Normalen, Bounding Sphere
+├── mesh_data.pas          3MF/STL/STEP/SCAD-Laden, Normalen, Bounding Sphere
 ├── native_step.pas        STEP-C-ABI, Unicode-Laden, Datenkopie und DLL-Lebensdauer
+├── native_scad.pas        OpenSCAD-C-ABI, Datenkopie und DLL-Lebensdauer
 ├── camera_rotation.pas    Freier Quaternion-Trackball in Bildschirmkoordinaten
-├── native/               Architekturgetrennte STEP-DLLs und Lizenzhinweise
+├── native/               Architekturgetrennte native Import-DLLs
 ├── gcodeparser.pas        G-Code-Parser mit Layer- und Feature-Erkennung
 ├── gcode_geometry.pas     Extrusionsbahnen, Bögen und begrenzte Geometrie-Chunks
 ├── gcode_gl_renderer.pas  Kontextgebundener OpenGL-Puffercache (auch Thumbnail)
